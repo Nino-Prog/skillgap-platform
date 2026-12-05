@@ -20,4 +20,5 @@ missing = [m["skill"] for m in r["missing"]]
 assert r["family"] == "Data engineering", r["family"]
 assert "Snowflake" in missing and "Terraform" in missing, missing
 assert "Python" in [m["skill"] for m in r["matched"]]
-print(f"✓ /api/analyze: {r[\"family\"]}, coverage {r[\"coverage\"][\"score\"]}, missing {missing}")'
+fam, cov = r["family"], r["coverage"]["score"]
+print(f"✓ /api/analyze: {fam}, coverage {cov}, missing {missing}")'
