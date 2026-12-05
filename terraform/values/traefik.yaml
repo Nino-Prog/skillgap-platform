@@ -22,6 +22,5 @@ ports:
 ingressRoute:
   dashboard:
     enabled: false
-logs:
-  access:
-    enabled: true
+accessLog:
+  enabled: true
