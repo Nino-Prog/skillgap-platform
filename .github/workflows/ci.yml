@@ -55,6 +55,9 @@ jobs:
             echo "::error::a pod outside the gateway namespace reached the API"; exit 1
           fi
           echo "blocked as expected"
+          # control: the same request from the gateway's namespace must succeed (proves the block is the policy)
+          kubectl -n traefik run np-control --image=curlimages/curl:8.17.0 --restart=Never --rm -i --quiet -- \
+            curl -sf -m 10 http://api.skillgap.svc/health && echo " <- allowed from the gateway namespace"
       - name: Cluster state (for the log)
         if: always()
         run: |
