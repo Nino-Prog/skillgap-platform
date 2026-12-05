@@ -1,0 +1,21 @@
+# Production-shaped overlay: images from GHCR pinned by tag, more replicas, a real origin.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+images:
+  - { name: skillgap-api, newName: ghcr.io/nino-prog/skillgap-api, newTag: main }
+  - { name: skillgap-web, newName: ghcr.io/nino-prog/skillgap-web, newTag: main }
+replicas:
+  - { name: api, count: 3 }
+  - { name: web, count: 3 }
+patches:
+  - target: { kind: HorizontalPodAutoscaler, name: api }
+    patch: |
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+  - target: { kind: ConfigMap, name: api-config }
+    patch: |
+      - op: replace
+        path: /data/SKILLGAP_ORIGINS
+        value: https://skillgap.example.com

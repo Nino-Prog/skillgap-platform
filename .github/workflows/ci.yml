@@ -1,0 +1,66 @@
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule: [{ cron: "0 6 * * 1" }]   # weekly: catches drift in charts, images and the app repo
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=terraform fmt -check -recursive
+      - run: terraform -chdir=terraform init -backend=false -input=false && terraform -chdir=terraform validate
+      - name: Validate rendered manifests against Kubernetes + Gateway API schemas
+        run: |
+          curl -sL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          for o in dev prod; do
+            kubectl kustomize k8s/overlays/$o | ./kubeconform -strict -summary -kubernetes-version 1.37.0 \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          done
+
+  e2e:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: { repository: Nino-Prog/skillgap, path: src/skillgap }
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_wrapper: false }
+      - name: Build the app images
+        run: |
+          docker build -t skillgap-api:dev src/skillgap/api
+          docker build -t skillgap-web:dev src/skillgap/web
+      - name: Create the cluster (kind + Gateway API + Traefik + metrics-server)
+        run: terraform -chdir=terraform init -input=false && terraform -chdir=terraform apply -auto-approve -input=false
+      - name: Load images and deploy
+        run: |
+          curl -sLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64 && chmod +x kind
+          ./kind load docker-image skillgap-api:dev skillgap-web:dev --name skillgap
+          export KUBECONFIG=$PWD/terraform/kubeconfig
+          kubectl apply -k k8s/overlays/dev
+          kubectl -n skillgap rollout status deploy/api --timeout=180s
+          kubectl -n skillgap rollout status deploy/web --timeout=180s
+      - name: Smoke tests through the Gateway
+        run: bash scripts/smoke.sh http://localhost:8080
+      - name: Network policy blocks traffic that doesn't come from the gateway
+        run: |
+          export KUBECONFIG=$PWD/terraform/kubeconfig
+          if kubectl run np-probe --image=curlimages/curl:8.17.0 --restart=Never --rm -i --quiet -- \
+               curl -s -m 5 http://api.skillgap.svc/health; then
+            echo "::error::a pod outside the gateway namespace reached the API"; exit 1
+          fi
+          echo "blocked as expected"
+      - name: Cluster state (for the log)
+        if: always()
+        run: |
+          export KUBECONFIG=$PWD/terraform/kubeconfig
+          kubectl get gateway,httproute -A; kubectl -n skillgap get deploy,pods,hpa,pdb,networkpolicy -o wide
+          kubectl -n skillgap describe httproute skillgap | tail -20
+      - name: Tear down
+        if: always()
+        run: terraform -chdir=terraform destroy -auto-approve -input=false

@@ -1,0 +1,13 @@
+# Local kind cluster: images built in CI and loaded with `kind load`, never pulled.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+images:
+  - { name: skillgap-api, newName: skillgap-api, newTag: dev }
+  - { name: skillgap-web, newName: skillgap-web, newTag: dev }
+patches:
+  - target: { kind: Deployment }
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
